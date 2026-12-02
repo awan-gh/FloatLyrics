@@ -148,6 +148,7 @@ fn main() {
     if std::env::args().any(|x| x == "--settings") { ui::open_settings(); }
     if std::env::args().any(|x| x == "--google-fonts") { ui::open_gf_window(); }
     if std::env::args().any(|x| x == "--timing") { ui::open_offset(); }
+    if std::env::args().any(|x| x == "--menu") { ui::show_menu(); } // test: open the tray menu at start
 
     // startup touches lots of one-off pages (font lists, D2D init); give them back once settled
     slint::Timer::single_shot(Duration::from_secs(5), win::trim_memory);

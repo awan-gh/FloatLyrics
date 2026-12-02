@@ -303,14 +303,23 @@ fn refresh_menu(a: &App) {
     m.set_header(match &a.track { Some(t) => format!("{} — {}", t.title, t.artist), None => "FloatLyrics".into() }.into());
 }
 
-fn hide_menu(a: &App) { if let Some(m) = &a.menu { let _ = m.hide(); } MENU_SHOWN.with(|c| c.set(None)); }
+fn hide_menu(a: &App) { if let Some(m) = &a.menu { let _ = m.hide(); } MENU_SHOWN.with(|c| c.set(None)); MENU_HAD_FOCUS.with(|c| c.set(false)); }
 
+thread_local! { static MENU_HAD_FOCUS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+
+/// Close the menu on a click outside it or Esc. Windows often refuses to give the menu focus (a background
+/// app may not steal it, and the overlay never takes focus), so "close when not focused" closed it within
+/// a fraction of a second; focus loss only counts once the menu actually had focus.
 pub fn menu_autohide(a: &App) {
     let Some(t) = MENU_SHOWN.with(|c| c.get()) else { return };
-    if t.elapsed().as_millis() < 300 { return; }
-    let fg = unsafe { GetForegroundWindow() };
-    let menu = unsafe { FindWindowW(None, w!("FloatLyrics Menu")) }.unwrap_or_default();
-    if fg != menu { hide_menu(a); }
+    if t.elapsed().as_millis() < 250 { return; } // the click that opened it may still be settling
+    let Ok(menu) = (unsafe { FindWindowW(None, w!("FloatLyrics Menu")) }) else { return };
+    let down = |vk: u16| unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(vk as i32) } as u16 & 0x8000 != 0;
+    let focused = unsafe { GetForegroundWindow() } == menu;
+    if focused { MENU_HAD_FOCUS.with(|c| c.set(true)); }
+    let lost_focus = !focused && MENU_HAD_FOCUS.with(|c| c.get());
+    let click_outside = (down(0x01) || down(0x02) || down(0x04)) && crate::win::cursor_in(menu).is_none();
+    if lost_focus || click_outside || down(0x1B) { hide_menu(a); }
 }
 
 fn menu_chosen(i: i32) {
