@@ -31,6 +31,9 @@ features = [
   "Media_Control", "Foundation", "Foundation_Numerics",
 ]
 
+[dev-dependencies]
+semver = "1"
+
 [build-dependencies]
 slint-build = "1.18"
 winresource = "0.1"

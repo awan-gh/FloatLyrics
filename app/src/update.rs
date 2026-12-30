@@ -4,6 +4,17 @@ use velopack::{sources::GithubSource, UpdateCheck, UpdateInfo, UpdateManager};
 
 pub const REPO: &str = "https://github.com/awan-gh/FloatLyrics";
 
+/// Small updates are named "1.0.9.a", which the updater can't parse, so build.ps1 stores them as "1.0.10-a":
+/// newer than 1.0.9, older than 1.0.10. This turns the stored form back into the name people see.
+pub fn show_version(v: &str) -> String {
+    let name = || {
+        let (base, letter) = v.split_once('-')?;
+        let (major_minor, patch) = base.rsplit_once('.')?;
+        Some(format!("{major_minor}.{}.{letter}", patch.parse::<u32>().ok()?.checked_sub(1)?))
+    };
+    name().unwrap_or_else(|| v.to_string())
+}
+
 pub type Pending = Box<UpdateInfo>;
 
 pub enum Event { Status(String), Available(Pending), Downloaded(Pending) }
@@ -24,7 +35,7 @@ pub fn check_in_background(a: &mut App, manual: bool) {
         let um = match manager() { Ok(m) => m, Err(e) => { send(Event::Status(e)); return; } };
         match um.check_for_updates() {
             Ok(UpdateCheck::UpdateAvailable(info)) => {
-                let v = info.TargetFullRelease.Version.clone();
+                let v = show_version(&info.TargetFullRelease.Version);
                 if manual || mode == "Notify" { send(Event::Available(info)); return; }
                 send(Event::Status(format!("Downloading {v}…")));
                 match um.download_updates(&info, None) {
@@ -42,7 +53,7 @@ pub fn check_in_background(a: &mut App, manual: bool) {
                     Err(e) => send(Event::Status(format!("Download failed: {e}"))),
                 }
             }
-            Ok(_) => send(Event::Status(format!("Up to date ({})", crate::VERSION))),
+            Ok(_) => send(Event::Status(format!("Up to date ({})", show_version(crate::VERSION)))),
             Err(e) => send(Event::Status(format!("Update check failed: {e}"))),
         }
     });
@@ -52,14 +63,14 @@ pub fn on_event(a: &mut App, e: Event) {
     match e {
         Event::Status(s) => a.update_status = s,
         Event::Available(info) => {
-            let v = info.TargetFullRelease.Version.clone();
+            let v = show_version(&info.TargetFullRelease.Version);
             a.update_status = format!("Version {v} available — click the notification or Check again to install");
             crate::win::balloon(a.hwnd, "FloatLyrics update", &format!("Version {v} is available. Click to install."));
             a.pending_update = Some(info);
         }
         Event::Downloaded(info) => {
             a.update_downloaded = true;
-            let v = info.TargetFullRelease.Version.clone();
+            let v = show_version(&info.TargetFullRelease.Version);
             a.update_status = format!("Version {v} downloaded — installs when FloatLyrics exits");
             crate::win::balloon(a.hwnd, "FloatLyrics update", &format!("Version {v} will be installed when you exit."));
         }
@@ -97,4 +108,16 @@ pub fn install_now(a: &mut App) {
             if um.download_updates(&info, None).is_ok() { let _ = um.apply_updates_and_restart(&info.TargetFullRelease); }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn small_update_versions() {
+        assert_eq!(super::show_version("1.0.10-a"), "1.0.9.a");
+        assert_eq!(super::show_version("1.0.9"), "1.0.9");
+        // the updater installs whatever compares higher: 1.0.9 < 1.0.9.a < 1.0.9.b < 1.0.10
+        let v: Vec<_> = ["1.0.9", "1.0.10-a", "1.0.10-b", "1.0.10"].iter().map(|v| semver::Version::parse(v).unwrap()).collect();
+        assert!(v.windows(2).all(|w| w[0] < w[1]));
+    }
 }

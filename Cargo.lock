@@ -1319,6 +1319,7 @@ dependencies = [
  "engine",
  "paste",
  "rfd",
+ "semver",
  "serde",
  "serde_json",
  "slint",

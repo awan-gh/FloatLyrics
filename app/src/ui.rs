@@ -51,7 +51,7 @@ fn push_fields(w: &SettingsWindow, s: &Settings) {
     push_swatches(w, s);
     w.set_lyrics_dir(s.lyrics_dir().display().to_string().into());
     w.set_sources(sources_model(s));
-    w.set_version(crate::VERSION.into());
+    w.set_version(crate::update::show_version(crate::VERSION).into());
 }
 
 fn push_swatches(w: &SettingsWindow, s: &Settings) {

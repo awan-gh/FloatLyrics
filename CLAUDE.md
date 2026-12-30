@@ -8,6 +8,8 @@
   confirm first.
 - Releasing: `./build.ps1 -Version x.y.z -Publish` (bumps app/Cargo.toml, builds, packs with Velopack, uploads to
   GitHub Releases, which installed copies auto-update from). Commit the version bump afterwards.
+- Small updates: `-Version 1.0.9.a` (then `.b`, ...) ships a small update on top of 1.0.9. It is stored as `1.0.10-a`
+  because the updater only reads x.y.z; people see `1.0.9.a`. The next normal release must be at least 1.0.10.
 - The repo is public: never commit personal paths, emails or tokens.
 
 ## Layout
