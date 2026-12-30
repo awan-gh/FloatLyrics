@@ -21,6 +21,7 @@ Download `FloatLyrics-win-Setup.exe` from [Releases](../../releases) and run it.
   live previews and apply in one click.
 - **Translation and romanisation** (Google Translate), including romaji as the main line for singing along.
 - **Animations**: fade or slide between lines.
+- **Ignore web browsers**: optionally skip YouTube and other browser media, and follow only your music player.
 - **Click-through** overlay; hold Ctrl+Alt to grab it; double-click to centre; position presets; multi-monitor, per-monitor DPI.
 - **Taskbar lyrics**: current + next line on the taskbar.
 - **Timing fixes** for covers: tap-sync (next line starts now), ±0.5 s nudges, saved per song.

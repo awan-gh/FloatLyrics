@@ -2,7 +2,7 @@
 use engine::Track;
 use std::time::Instant;
 use windows::Media::Control::{
-    GlobalSystemMediaTransportControlsSessionManager as Manager, GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
+    GlobalSystemMediaTransportControlsSession as Session, GlobalSystemMediaTransportControlsSessionManager as Manager, GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
 };
 
 #[derive(Clone, Default)]
@@ -25,6 +25,19 @@ impl NowPlaying {
     }
 }
 
+/// Set from the settings by the UI thread, read by the media thread.
+pub static IGNORE_BROWSERS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Is this Windows app id a web browser? Windows never says which site is playing, only which app.
+/// Web players installed as their own app ("Chrome._crx_...", "MSEdge._pwa_...") don't count.
+fn is_browser(app_id: &str) -> bool {
+    let id = app_id.split(';').next().unwrap_or("").to_ascii_lowercase(); // Firefox private windows add ";PrivateBrowsingAUMID"
+    if id.contains("_crx_") || id.contains("_pwa_") { return false; }
+    // Firefox and its forks use a 16-digit hex hash of their install folder
+    if id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit()) { return true; }
+    ["chrome", "chromium", "msedge", "microsoft.microsoftedge", "firefox", "brave", "opera", "vivaldi"].iter().any(|b| id.starts_with(b))
+}
+
 pub struct Media {
     mgr: Option<Manager>,
     last_raw: f64,
@@ -43,13 +56,19 @@ impl Media {
         if self.mgr.is_none() { self.mgr = Some(Manager::RequestAsync()?.join()?); }
         let mgr = self.mgr.as_ref().unwrap();
         let sessions = mgr.GetSessions()?;
+        let skip = IGNORE_BROWSERS.load(std::sync::atomic::Ordering::Relaxed);
+        let allowed = |s: &Session| !skip || !s.SourceAppUserModelId().is_ok_and(|id| is_browser(&id.to_string_lossy()));
         let mut session = None;
+        let mut idle = None; // a paused player, for when Windows' "current" session is an ignored browser
         for s in &sessions {
+            if !allowed(&s) { continue; }
             if s.GetPlaybackInfo().and_then(|p| p.PlaybackStatus()).ok() == Some(Status::Playing) { session = Some(s); break; }
+            idle.get_or_insert(s);
         }
-        let session = match session.or_else(|| mgr.GetCurrentSession().ok()) {
+        let session = match session.or_else(|| mgr.GetCurrentSession().ok().filter(|s| allowed(s))).or(idle) {
             Some(s) => s,
-            None => { self.state.track = None; self.state.playing = false; return Ok(()); }
+            // forget the song, so coming back to it re-syncs instead of resuming from a stale position
+            None => { self.state.track = None; self.state.playing = false; self.last_key.clear(); return Ok(()); }
         };
         let props = session.TryGetMediaPropertiesAsync()?.join()?;
         let tl = session.GetTimelineProperties()?;
@@ -114,8 +133,8 @@ pub fn probe(seek: bool) -> windows::core::Result<()> {
         let st = s.GetPlaybackInfo()?.PlaybackStatus()?;
         let _ = m.poll();
         if i == 0 { let p = s.TryGetMediaPropertiesAsync()?.join()?; println!("title={:?} artist={:?} album={:?} duration={:.1}s", p.Title()?.to_string_lossy(), p.Artist()?.to_string_lossy(), p.AlbumTitle()?.to_string_lossy(), (tl.EndTime()?.Duration - tl.StartTime()?.Duration) as f64 / 1e7); }
-        println!("{:>5.1}s  app={}  status={:?}  reported={:7.2}s  report_age={:6.2}s  floatlyrics={:7.2}s",
-            i as f64 * 0.5, s.SourceAppUserModelId()?.to_string_lossy(), st.0, raw, now - upd, m.state.position());
+        println!("{:>5.1}s  app={}  status={:?}  reported={:7.2}s  report_age={:6.2}s  floatlyrics={:7.2}s  following={:?}",
+            i as f64 * 0.5, s.SourceAppUserModelId()?.to_string_lossy(), st.0, raw, now - upd, m.state.position(), m.state.track.as_ref().map(|t| t.title.as_str()));
         if seek && (i == 6 || i == 16) {
             let target = if i == 6 { raw + 20.0 } else { (raw - 20.0).max(0.0) };
             let ok = s.TryChangePlaybackPositionAsync((target * 1e7) as i64)?.join().unwrap_or(false);
@@ -135,7 +154,16 @@ fn should_resync(raw: f64, last_raw: f64, key: &str, last_key: &str, upd: f64, l
 
 #[cfg(test)]
 mod tests {
-    use super::should_resync;
+    use super::{is_browser, should_resync};
+    #[test]
+    fn browser_ids() {
+        for id in ["308046B0AF4A39CB", "308046B0AF4A39CB;PrivateBrowsingAUMID", "Chrome", "Chrome.UserData.Profile1", "MSEdge", "Brave", "firefox.exe"] {
+            assert!(is_browser(id), "{id}");
+        }
+        for id in ["ytm-rs.exe", "com.zuno.desktop", "Spotify.exe", "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", "Chrome._crx_cinhimbnkkaeohfg", ""] {
+            assert!(!is_browser(id), "{id}");
+        }
+    }
     #[test]
     fn resync_rules() {
         // new song, both report 0: must re-sync (the bug that froze lyrics on song change)

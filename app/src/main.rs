@@ -94,6 +94,7 @@ fn main() {
     if std::env::args().any(|x| x == "--probe-media") {
         win::attach_console();
         win::com_init_mta();
+        media::IGNORE_BROWSERS.store(std::env::args().any(|x| x == "ignore-browsers"), std::sync::atomic::Ordering::Relaxed);
         if let Err(e) = media::probe(std::env::args().any(|x| x == "seek")) { println!("probe failed: {e}"); }
         return;
     }
@@ -355,6 +356,7 @@ fn tick(a: &mut App) {
         a.last_update_check = Instant::now();
         update::check_in_background(a, false);
     }
+    media::IGNORE_BROWSERS.store(a.s.ignore_browsers, std::sync::atomic::Ordering::Relaxed);
     // debounced save
     if a.dirty.is_some_and(|d| d.elapsed() > Duration::from_millis(600)) { a.dirty = None; a.s.save(); }
     // click-through + hold-to-grab
