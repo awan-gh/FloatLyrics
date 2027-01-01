@@ -176,6 +176,7 @@ export component SettingsWindow inherits Window {
     in-out property <float> update-check-hours;
     in-out property <bool> autostart;
     in property <string> update-status;
+    in property <bool> update-ready;
     in property <string> version;
 
     HorizontalLayout {
@@ -409,10 +410,10 @@ export component SettingsWindow inherits Window {
                         }
                         Text {
                             font-size: 12px; color: Palette.foreground.with-alpha(0.6); wrap: word-wrap;
-                            text: "Notify: tray notification, click to install · Download: downloads quietly, installs when you exit · Auto: downloads and restarts into the new version";
+                            text: "Notify: tray notification, click to install · Download: downloads, then notifies you, installs only when you click · Auto: downloads and restarts into the new version";
                         }
                         Row { label: "Check every (hours)"; hint: "While FloatLyrics is running. 0 = only when it starts."; ValueSlider { minimum: 0; maximum: 48; decimals: 0; value <=> root.update-check-hours; edited => { root.changed(); } } }
-                        Row { label: "Check now"; hint: root.update-status; Button { text: "Check for updates"; clicked => { root.check-updates(); } } }
+                        Row { label: "Check now"; hint: root.update-status; Button { text: root.update-ready ? "Install now" : "Check for updates"; clicked => { root.check-updates(); } } }
                         Row { label: "Start with Windows"; Switch { checked <=> root.autostart; toggled => { root.changed(); } } }
                     }
                     Card {

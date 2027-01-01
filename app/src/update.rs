@@ -17,7 +17,7 @@ pub fn show_version(v: &str) -> String {
 
 pub type Pending = Box<UpdateInfo>;
 
-pub enum Event { Status(String), Available(Pending), Downloaded(Pending) }
+pub enum Event { Status(String), Available { info: Pending, downloaded: bool } }
 
 fn manager() -> Result<UpdateManager, String> {
     UpdateManager::new(GithubSource::new(REPO, None, false), None, None)
@@ -36,7 +36,7 @@ pub fn check_in_background(a: &mut App, manual: bool) {
         match um.check_for_updates() {
             Ok(UpdateCheck::UpdateAvailable(info)) => {
                 let v = show_version(&info.TargetFullRelease.Version);
-                if manual || mode == "Notify" { send(Event::Available(info)); return; }
+                if manual || mode == "Notify" { send(Event::Available { info, downloaded: false }); return; }
                 send(Event::Status(format!("Downloading {v}…")));
                 match um.download_updates(&info, None) {
                     Ok(()) => {
@@ -47,8 +47,8 @@ pub fn check_in_background(a: &mut App, manual: bool) {
                                 return;
                             }
                         }
-                        // "Download": installed when FloatLyrics exits (see install_on_exit) or at the next start
-                        send(Event::Downloaded(info));
+                        // "Download": stays on disk until the user says install (main() skips it at startup)
+                        send(Event::Available { info, downloaded: true });
                     }
                     Err(e) => send(Event::Status(format!("Download failed: {e}"))),
                 }
@@ -62,51 +62,37 @@ pub fn check_in_background(a: &mut App, manual: bool) {
 pub fn on_event(a: &mut App, e: Event) {
     match e {
         Event::Status(s) => a.update_status = s,
-        Event::Available(info) => {
+        Event::Available { info, downloaded } => {
             let v = show_version(&info.TargetFullRelease.Version);
-            a.update_status = format!("Version {v} available — click the notification or Check again to install");
-            crate::win::balloon(a.hwnd, "FloatLyrics update", &format!("Version {v} is available. Click to install."));
+            let state = if downloaded { "downloaded" } else { "available" };
+            a.update_status = format!("Version {v} {state} — click the notification or Install now");
+            crate::win::balloon(a.hwnd, "FloatLyrics update", &format!("Version {v} is {state}. Click to install."));
             a.pending_update = Some(info);
         }
-        Event::Downloaded(info) => {
-            a.update_downloaded = true;
-            let v = show_version(&info.TargetFullRelease.Version);
-            a.update_status = format!("Version {v} downloaded — installs when FloatLyrics exits");
-            crate::win::balloon(a.hwnd, "FloatLyrics update", &format!("Version {v} will be installed when you exit."));
-        }
     }
-    if let Some(w) = &a.settings_win { w.set_update_status(a.update_status.clone().into()); }
+    push_state(a);
 }
 
-/// At startup: an update that was downloaded earlier but never installed (e.g. the PC was shut down)
-/// is installed now. Exits and relaunches into the new version when there is one.
-pub fn install_pending_at_startup() {
-    let Ok(um) = manager() else { return };
-    if let Some(asset) = um.get_update_pending_restart() {
-        let _ = um.apply_updates_and_restart(&asset);
-    }
+pub fn push_state(a: &App) {
+    let Some(w) = &a.settings_win else { return };
+    w.set_update_status(a.update_status.clone().into());
+    w.set_update_ready(a.pending_update.is_some());
 }
 
-/// On exit: hand a downloaded update to the installer now — it only waits ~60 s for the app to close,
-/// so it must start right before we exit, not when the download finished.
-pub fn install_on_exit(a: &App) {
-    if !a.update_downloaded { return; }
-    if let Ok(um) = manager() {
-        if let Some(asset) = um.get_update_pending_restart() {
-            let _ = um.wait_exit_then_apply_updates(&asset, true, false, Vec::<String>::new());
-        }
-    }
-}
-
-/// Notification clicked: download and restart into the new version.
+/// Notification or "Install now" clicked: download if needed and restart into the new version.
 pub fn install_now(a: &mut App) {
     let Some(info) = a.pending_update.take() else { return };
     a.s.save();
     a.update_status = "Installing…".into();
+    push_state(a);
+    let tx = a.tx.clone();
     std::thread::spawn(move || {
-        if let Ok(um) = manager() {
-            if um.download_updates(&info, None).is_ok() { let _ = um.apply_updates_and_restart(&info.TargetFullRelease); }
-        }
+        let install = || {
+            let um = manager()?;
+            um.download_updates(&info, None).map_err(|e| e.to_string())?;
+            um.apply_updates_and_restart(&info.TargetFullRelease).map_err(|e| e.to_string())
+        };
+        if let Err(e) = install() { let _ = tx.send(Msg::Update(Event::Status(format!("Installing failed: {e}")))); }
     });
 }
 

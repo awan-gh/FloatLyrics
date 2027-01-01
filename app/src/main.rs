@@ -69,7 +69,6 @@ pub struct App {
     pub gf_win: Option<GoogleFontsWindow>,
     pub hotkey_errors: String,
     pub pending_update: Option<update::Pending>,
-    pub update_downloaded: bool,
     last_update_check: Instant,
     pub update_status: String,
     started: Instant,
@@ -90,7 +89,8 @@ pub fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
 }
 
 fn main() {
-    velopack::VelopackApp::build().run(); // handles install/update hooks, must run first
+    // handles install/update hooks, must run first; a downloaded update installs itself at startup only in Auto mode
+    velopack::VelopackApp::build().set_auto_apply_on_startup(Settings::load().update_mode == "Auto").run();
     if std::env::args().any(|x| x == "--probe-media") {
         win::attach_console();
         win::com_init_mta();
@@ -106,7 +106,6 @@ fn main() {
         return;
     }
     if !win::single_instance() { return; }
-    update::install_pending_at_startup(); // relaunches into a downloaded-but-not-installed update
     win::init_process();
 
     let (tx, rx) = channel();
@@ -129,7 +128,7 @@ fn main() {
         s, r, tb_r, hwnd, tb_hwnd, now, track: None, lyric: None, song_key: String::new(), status: String::new(),
         song_offset: 0.0, tx, rx, manual_hidden: false, peek: false, applied_ct: None, anim: None, anim_index: -2,
         anim_key: String::new(), dirty: None, settings_win: None, menu: None, menu_page: 0, prompt: None, hits: vec![], search_gen: 0, search_done: 0, fonts, gf: vec![], gf_gen: 0, gf_model: None, gf_win: None,
-        hotkey_errors: String::new(), pending_update: None, update_downloaded: false, last_update_check: Instant::now(), update_status: String::new(), started: Instant::now(),
+        hotkey_errors: String::new(), pending_update: None, last_update_check: Instant::now(), update_status: String::new(), started: Instant::now(),
         last_place: Instant::now() - Duration::from_secs(5),
         last_frame: Instant::now(),
         applied_topmost: None,
@@ -155,7 +154,7 @@ fn main() {
     slint::Timer::single_shot(Duration::from_secs(5), win::trim_memory);
     win::start_frame_clock(hwnd);
     slint::run_event_loop_until_quit().ok();
-    with_app(|a| { a.s.save(); win::tray_remove(a.hwnd); update::install_on_exit(a); });
+    with_app(|a| { a.s.save(); win::tray_remove(a.hwnd); });
 }
 
 fn media_thread(now: Arc<Mutex<media::NowPlaying>>) {
@@ -351,7 +350,7 @@ fn tick(a: &mut App) {
     }
     // periodic update check (startup check already ran); skip once an update is waiting to be installed
     let every = (a.s.update_check_hours.round() as u64) * 3600;
-    if every > 0 && a.s.update_mode != "Off" && a.pending_update.is_none() && !a.update_downloaded
+    if every > 0 && a.s.update_mode != "Off" && a.pending_update.is_none()
         && a.last_update_check.elapsed() >= Duration::from_secs(every) {
         a.last_update_check = Instant::now();
         update::check_in_background(a, false);

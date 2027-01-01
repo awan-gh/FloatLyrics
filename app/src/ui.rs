@@ -32,7 +32,7 @@ pub fn push_to_settings(a: &App) {
     let Some(w) = &a.settings_win else { return };
     push_fields(w, &a.s);
     w.set_hotkey_errors(a.hotkey_errors.clone().into());
-    w.set_update_status(a.update_status.clone().into());
+    crate::update::push_state(a);
 }
 
 fn push_fields(w: &SettingsWindow, s: &Settings) {
@@ -178,7 +178,7 @@ pub fn open_settings() {
         }
     });
     w.on_open_fonts_dir(|| crate::win::open_folder(&Settings::fonts_dir()));
-    w.on_check_updates(|| { with_app(|a| crate::update::check_in_background(a, true)); });
+    w.on_check_updates(|| { with_app(|a| if a.pending_update.is_some() { crate::update::install_now(a) } else { crate::update::check_in_background(a, true) }); });
     w.on_retranslate(|| { with_app(crate::retranslate); });
     let wk = weak.clone();
     w.on_rekey(move || {

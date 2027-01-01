@@ -26,7 +26,7 @@ Download `FloatLyrics-win-Setup.exe` from [Releases](../../releases) and run it.
 - **Taskbar lyrics**: current + next line on the taskbar.
 - **Timing fixes** for covers: tap-sync (next line starts now), ±0.5 s nudges, saved per song.
 - **Your lyrics folder**: cached lyrics are plain `.json` in a folder you choose; drop `Artist - Title.lrc` to override.
-- **Updates**: off / notify / download and install on exit / fully automatic.
+- **Updates**: off / notify only / download and notify, install when you click / fully automatic.
 - Small: native Rust + Direct2D, ~11 MB exe, low RAM.
 
 ## Shortcuts (editable in Settings)
